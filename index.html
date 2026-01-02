@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Focus Flow</title>
+  
+  <!-- スタイル (Tailwind CSS) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- フォント -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  
+  <!-- React ライブラリ -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      margin: 0;
+      overflow-x: hidden;
+      overflow-y: auto; 
+    }
+    
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 4px;
+    }
+    
+    @keyframes fade-in {
+      from { opacity: 0; transform: scale(0.98); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .animate-fade-in {
+      animation: fade-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    
+    input[type="color"] {
+      -webkit-appearance: none;
+      border: none;
+      width: 100%;
+      height: 32px;
+      border-radius: 6px;
+      overflow: hidden;
+      cursor: pointer;
+      padding: 0;
+      background: none;
+    }
+    input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type="color"]::-webkit-color-swatch {
+      border: none;
+      border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+
+    /* レスポンシブレイアウト */
+    .app-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      width: 100%;
+      padding: 1rem;
+      box-sizing: border-box;
+      gap: 2rem;
+    }
+
+    /* スマホ横画面 (Landscape Mobile) */
+    @media (orientation: landscape) and (max-height: 600px) {
+      .app-container {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-evenly;
+        gap: 2rem;
+        padding-top: 4rem;
+        padding-bottom: 1rem;
+      }
+      .timer-wrapper {
+        width: 70vh !important;
+        height: 70vh !important;
+        max-width: 300px;
+        max-height: 300px;
+      }
+      .controls-wrapper {
+        width: 50% !important;
+        max-width: 400px;
+      }
+    }
+
+    /* PC・タブレット (Desktop/Tablet) */
+    @media (min-width: 1024px) {
+      .app-container {
+        flex-direction: row;
+        gap: 5rem; /* PCでは間隔を広めに */
+      }
+      .timer-wrapper {
+        width: 400px !important; /* PCでは少し大きく */
+        height: 400px !important;
+        max-width: none !important;
+        max-height: none !important;
+      }
+      .controls-wrapper {
+        max-width: 400px;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+    // --- テーマ定義 ---
+    const THEMES = [
+      { id: 'midnight', name: 'Midnight', bg: '#0f172a', text: '#f1f5f9', description: 'Deep Blue' },
+      { id: 'forest',   name: 'Forest',   bg: '#1a2f1a', text: '#e2e8f0', description: 'Nature' },
+      { id: 'coffee',   name: 'Coffee',   bg: '#271c19', text: '#e6dace', description: 'Warm' },
+      { id: 'cyber',    name: 'Cyber',    bg: '#000000', text: '#00ffcc', description: 'Neon' },
+      { id: 'paper',    name: 'Paper',    bg: '#fdfbf7', text: '#1c1917', description: 'Light' },
+    ];
+
+    // --- スタイル定義 ---
+    const LAYOUT_STYLES = [
+      { id: 'circle', name: 'Circle', description: 'Classic Round' },
+      { id: 'square', name: 'Square', description: 'Digital Box' },
+      { id: 'solid',  name: 'Solid',  description: 'Pie Chart' },
+      { id: 'minimal', name: 'Minimal', description: 'Text Focus' },
+    ];
+
+    // --- 1. アイコン定義 ---
+    const Icons = {
+      Play: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>,
+      Pause: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>,
+      RotateCcw: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 12"/><path d="M3 3v9h9"/></svg>,
+      CheckCircle2: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>,
+      Settings: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.47a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>,
+      Maximize: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>,
+      Minimize: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>,
+      X: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>,
+      Brain: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/></svg>,
+      Coffee: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/></svg>,
+      Armchair: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H7v-2a2 2 0 0 0-4 0Z"/><path d="M5 18v2"/><path d="M19 18v2"/></svg>,
+      BarChart: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" x2="12" y1="20" y2="10"/><line x1="18" x2="18" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="16"/></svg>,
+      ArrowLeft: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>,
+      Check: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
+      MessageCircle: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>,
+      Heart: () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+    };
+
+    // --- 2. Hooks ---
+    const useTimer = (initialDurationMinutes) => {
+      const [status, setStatus] = useState('IDLE');
+      const [totalSeconds, setTotalSeconds] = useState(initialDurationMinutes * 60);
+      const [secondsRemaining, setSecondsRemaining] = useState(initialDurationMinutes * 60);
+      const timerIdRef = useRef(null);
+
+      const setDuration = useCallback((minutes) => {
+        const secs = minutes * 60;
+        setTotalSeconds(secs);
+        setSecondsRemaining(secs);
+        setStatus('IDLE');
+      }, []);
+
+      const startTimer = useCallback(() => {
+        if (status === 'COMPLETED') setSecondsRemaining(totalSeconds);
+        setStatus('RUNNING');
+      }, [status, totalSeconds]);
+
+      const pauseTimer = useCallback(() => setStatus('PAUSED'), []);
+
+      const resetTimer = useCallback(() => {
+        setStatus('IDLE');
+        setSecondsRemaining(totalSeconds);
+        if (timerIdRef.current) clearInterval(timerIdRef.current);
+      }, [totalSeconds]);
+
+      useEffect(() => {
+        if (status === 'RUNNING') {
+          timerIdRef.current = window.setInterval(() => {
+            setSecondsRemaining((prev) => {
+              if (prev <= 1) {
+                if (timerIdRef.current) clearInterval(timerIdRef.current);
+                setStatus('COMPLETED');
+                return 0;
+              }
+              return prev - 1;
+            });
+          }, 1000);
+        } else if (timerIdRef.current) {
+          clearInterval(timerIdRef.current);
+        }
+        return () => { if (timerIdRef.current) clearInterval(timerIdRef.current); };
+      }, [status]);
+
+      const progress = totalSeconds > 0 ? (totalSeconds - secondsRemaining) / totalSeconds : 0;
+      const displayTime = `${Math.floor(secondsRemaining / 60).toString().padStart(2, '0')}:${(secondsRemaining % 60).toString().padStart(2, '0')}`;
+
+      return { status, displayTime, progress, startTimer, pauseTimer, resetTimer, setDuration, secondsRemaining };
+    };
+
+    // --- 3. サウンド機能 ---
+    const playSound = (type = 'beep') => {
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        const ctx = new AudioContext();
+        const now = ctx.currentTime;
+
+        if (type === 'beep') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.setValueAtTime(880, now + 0.1);
+          osc.frequency.setValueAtTime(0, now + 0.11);
+          osc.frequency.setValueAtTime(880, now + 0.2);
+          
+          gain.gain.setValueAtTime(0.1, now);
+          gain.gain.linearRampToValueAtTime(0.1, now + 0.1);
+          gain.gain.setValueAtTime(0, now + 0.11);
+          gain.gain.setValueAtTime(0.1, now + 0.2);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+          
+          osc.start(now);
+          osc.stop(now + 0.6);
+        } else if (type === 'chime') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.3);
+          
+          gain.gain.setValueAtTime(0, now);
+          gain.gain.linearRampToValueAtTime(0.2, now + 0.1);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 2);
+          
+          osc.start(now);
+          osc.stop(now + 2);
+        } else if (type === 'alarm') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(440, now);
+          osc.frequency.linearRampToValueAtTime(880, now + 0.3);
+          
+          gain.gain.setValueAtTime(0.1, now);
+          gain.gain.linearRampToValueAtTime(0.1, now + 0.3);
+          gain.gain.setValueAtTime(0, now + 0.35);
+          
+          osc.start(now);
+          osc.stop(now + 0.4);
+          
+          const osc2 = ctx.createOscillator();
+          const gain2 = ctx.createGain();
+          osc2.connect(gain2);
+          gain2.connect(ctx.destination);
+          osc2.type = 'sawtooth';
+          osc2.frequency.setValueAtTime(440, now + 0.5);
+          osc2.frequency.linearRampToValueAtTime(880, now + 0.8);
+          gain2.gain.setValueAtTime(0.1, now + 0.5);
+          gain2.gain.setValueAtTime(0, now + 0.85);
+          osc2.start(now + 0.5);
+          osc2.stop(now + 0.9);
+        }
+      } catch (e) {
+        console.error("Audio error", e);
+      }
+    };
+
+    // --- 4. コンポーネント群 ---
+    
+    // ヘルパー: 時間フォーマット (例: 1h30m, 45m, 1h)
+    const formatDuration = (minutes) => {
+      const h = Math.floor(minutes / 60);
+      const m = minutes % 60;
+      if (h > 0 && m > 0) return `${h}h${m}m`;
+      if (h > 0) return `${h}h`;
+      return `${m}m`;
+    };
+
+    // タイマー表示コンポーネント (スタイル可変)
+    const TimerDisplay = ({ progress, displayTime, statusLabel, strokeColor, className, layoutStyle }) => {
+      
+      // 1. Solid Pie Style
+      if (layoutStyle === 'solid') {
+        const degrees = progress * 360;
+        return (
+          <div className={`relative flex items-center justify-center ${className}`}>
+             {/* 背景円 */}
+             <div className="absolute inset-4 rounded-full opacity-10" style={{backgroundColor: strokeColor}}></div>
+             {/* パイチャート */}
+             <div 
+                className="absolute inset-4 rounded-full transition-all duration-500 ease-linear"
+                style={{
+                  background: `conic-gradient(${strokeColor} ${degrees}deg, transparent 0deg)`,
+                  opacity: 0.8
+                }}
+             ></div>
+             {/* 中心マスク (ドーナツにする場合。今回はSolidなのでマスクなしでテキストを上に) */}
+             {/* 視認性確保のための背景ぼかし */}
+             <div className="z-10 flex flex-col items-center drop-shadow-md">
+                <div className="uppercase tracking-widest opacity-80 mb-1 font-bold mix-blend-difference" style={{ fontSize: '10px', color: strokeColor }}>{statusLabel}</div>
+                <div className="font-bold tracking-tighter tabular-nums mix-blend-difference" style={{ fontSize: '56px', color: strokeColor }}>{displayTime}</div>
+             </div>
+          </div>
+        );
+      }
+
+      // 2. Square Style
+      if (layoutStyle === 'square') {
+        const size = 100;
+        const strokeWidth = 3;
+        const rectSize = size - strokeWidth; // 97
+        const perimeter = rectSize * 4;
+        const offset = perimeter - progress * perimeter;
+        
+        return (
+          <div className={`relative flex items-center justify-center ${className}`}>
+            <svg className="w-full h-full" viewBox="0 0 100 100">
+              <rect x={strokeWidth/2} y={strokeWidth/2} width={rectSize} height={rectSize} fill="none" stroke="currentColor" strokeWidth={strokeWidth} className="opacity-10" rx="12" />
+              <rect 
+                x={strokeWidth/2} y={strokeWidth/2} width={rectSize} height={rectSize} 
+                fill="none" stroke={strokeColor} strokeWidth={strokeWidth} 
+                strokeLinecap="round" 
+                className="transition-all duration-500 ease-linear"
+                strokeDasharray={perimeter}
+                strokeDashoffset={offset}
+                rx="12"
+                transform="rotate(-90 50 50)"
+              />
+            </svg>
+            <div className="absolute flex flex-col items-center">
+               <div className="uppercase tracking-widest opacity-60 font-medium" style={{ fontSize: '12px' }}>{statusLabel}</div>
+               <div className="font-light tracking-tighter tabular-nums" style={{ fontSize: '64px' }}>{displayTime}</div>
+            </div>
+          </div>
+        );
+      }
+
+      // 3. Minimal Style
+      if (layoutStyle === 'minimal') {
+        return (
+          <div className={`relative flex flex-col items-center justify-center ${className}`}>
+             {/* 極太時間表示 */}
+             <div className="font-black tracking-tighter tabular-nums leading-none" style={{ fontSize: '96px', opacity: 0.9 }}>{displayTime}</div>
+             <div className="uppercase tracking-[0.5em] opacity-40 mt-4 font-bold text-sm">{statusLabel}</div>
+             
+             {/* 下部のプログレスバー */}
+             <div className="absolute bottom-10 w-32 h-1 bg-gray-700/20 rounded-full overflow-hidden">
+                <div className="h-full transition-all duration-500 ease-linear" style={{ width: `${progress * 100}%`, backgroundColor: strokeColor }}></div>
+             </div>
+          </div>
+        );
+      }
+
+      // 0. Default Circle
+      const size = 100;
+      const strokeWidth = 2.5;
+      const radius = (size - strokeWidth) / 2;
+      const circumference = radius * 2 * Math.PI;
+      const offset = circumference - progress * circumference;
+
+      return (
+        <div className={`relative flex items-center justify-center ${className}`}>
+          <svg className="w-full h-full" viewBox="0 0 100 100">
+            <g transform="rotate(-90 50 50)">
+              <circle className="opacity-20" stroke="currentColor" strokeWidth={strokeWidth} fill="transparent" r={radius} cx="50" cy="50"/>
+              <circle className="transition-all duration-500 ease-linear" stroke={strokeColor} strokeWidth={strokeWidth} strokeLinecap="round" fill="transparent" r={radius} cx="50" cy="50" style={{ strokeDasharray: circumference, strokeDashoffset: offset }}/>
+            </g>
+            <text x="50" y="45" textAnchor="middle" fill="currentColor" className="uppercase tracking-widest opacity-60" style={{ fontSize: '4px', fontFamily: 'Inter, sans-serif' }}>{statusLabel}</text>
+            <text x="50" y="65" textAnchor="middle" fill="currentColor" className="font-light tracking-tighter tabular-nums" style={{ fontSize: '22px', fontFamily: 'Inter, sans-serif' }}>{displayTime}</text>
+          </svg>
+        </div>
+      );
+    };
+
+    // 統計データ処理: 週間 (Breakを除外)
+    const getWeeklyStats = (history) => {
+      const days = [];
+      const today = new Date();
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(today);
+        d.setDate(today.getDate() - i);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const key = `${yyyy}-${mm}-${dd}`;
+        const label = d.toLocaleDateString('en-US', { weekday: 'short' });
+        days.push({ key, label, minutes: 0 });
+      }
+
+      history.forEach(session => {
+        if (session.type === 'BREAK') return;
+        const d = new Date(session.timestamp);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const key = `${yyyy}-${mm}-${dd}`;
+        const dayStat = days.find(d => d.key === key);
+        if (dayStat) dayStat.minutes += session.durationMinutes;
+      });
+      return days;
+    };
+
+    // 統計データ処理: 年間
+    const getMonthlyStats = (history) => {
+      const months = [];
+      const today = new Date();
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const key = `${yyyy}-${mm}`;
+        const label = d.toLocaleDateString('en-US', { month: 'short' });
+        months.push({ key, label, minutes: 0 });
+      }
+      history.forEach(session => {
+        if (session.type === 'BREAK') return;
+        const d = new Date(session.timestamp);
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const key = `${yyyy}-${mm}`;
+        const monthStat = months.find(m => m.key === key);
+        if (monthStat) monthStat.minutes += session.durationMinutes;
+      });
+      return months;
+    };
+
+    // 統計画面
+    const StatsView = ({ history, textColor, onClose }) => {
+      const [range, setRange] = useState('WEEK');
+      const today = new Date();
+      const todayKey = today.toDateString();
+      const todayMinutes = history
+        .filter(h => h.type !== 'BREAK' && new Date(h.timestamp).toDateString() === todayKey)
+        .reduce((acc, curr) => acc + curr.durationMinutes, 0);
+
+      const hours = Math.floor(todayMinutes / 60);
+      const mins = todayMinutes % 60;
+      
+      const chartData = range === 'WEEK' ? getWeeklyStats(history) : getMonthlyStats(history);
+      const maxMin = Math.max(...chartData.map(d => d.minutes), 60);
+
+      const SVG_WIDTH = 350;
+      const count = chartData.length;
+      const xStep = SVG_WIDTH / count;
+      const barWidth = range === 'WEEK' ? 20 : 16; 
+
+      return (
+        <div className="flex flex-col items-center w-full max-w-lg animate-fade-in gap-6 md:gap-8 px-4">
+           <div className="w-full flex items-center justify-between mb-2">
+              <button onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-white/10 active:scale-90 transition-all" style={{color: textColor}}>
+                 <Icons.ArrowLeft />
+              </button>
+              <h2 className="text-xl font-bold tracking-tight" style={{color: textColor}}>Statistics</h2>
+              <div className="w-8"></div>
+           </div>
+
+           <div className="flex flex-col items-center p-8 rounded-3xl border w-full backdrop-blur-sm bg-white/5" style={{ borderColor: textColor + '40' }}>
+              <span className="text-xs uppercase tracking-widest opacity-70 mb-2" style={{color: textColor}}>Today's Focus</span>
+              <div className="flex items-baseline gap-2" style={{color: textColor}}>
+                 {hours > 0 && <><span className="text-6xl font-bold tabular-nums tracking-tighter">{hours}</span><span className="text-xl opacity-60 font-medium">h</span></>}
+                 {(mins > 0 || hours === 0) && <><span className={`text-6xl font-bold tabular-nums tracking-tighter ${hours > 0 ? 'ml-4' : ''}`}>{mins}</span><span className="text-xl opacity-60 font-medium">m</span></>}
+              </div>
+           </div>
+
+           <div className="flex bg-white/5 rounded-lg p-1 gap-1 border" style={{borderColor: textColor + '20'}}>
+              {['WEEK', 'YEAR'].map(r => (
+                 <button key={r} onClick={() => setRange(r)} className={`px-6 py-1.5 text-xs font-bold rounded-md transition-all ${range === r ? 'bg-white/10 shadow-sm' : 'opacity-50 hover:opacity-80'}`} style={{color: textColor}}>
+                    {r === 'WEEK' ? 'Weekly' : 'Yearly'}
+                 </button>
+              ))}
+           </div>
+
+           <div className="w-full h-64 relative">
+              <svg className="w-full h-full overflow-visible" viewBox="0 0 350 200">
+                 {chartData.map((d, i) => {
+                    const barHeight = (d.minutes / maxMin) * 150;
+                    const x = i * xStep + (xStep - barWidth) / 2;
+                    const y = 170 - barHeight;
+                    return (
+                      <g key={d.key}>
+                        <rect x={x} y={y} width={barWidth} height={barHeight} fill={textColor} rx="4" opacity="0.8" className="transition-all duration-500" />
+                        <text x={x + barWidth / 2} y="190" textAnchor="middle" fill={textColor} fontSize="11" opacity="0.6" fontWeight="bold">{d.label}</text>
+                        {d.minutes > 0 && <text x={x + barWidth / 2} y={y - 8} textAnchor="middle" fill={textColor} fontSize="10" opacity="0.8" fontWeight="bold">{formatDuration(d.minutes)}</text>}
+                      </g>
+                    );
+                 })}
+                 <line x1="0" y1="170" x2="350" y2="170" stroke={textColor} strokeWidth="1" opacity="0.2" />
+              </svg>
+           </div>
+        </div>
+      );
+    }
+
+    const App = () => {
+      // --- State ---
+      const [view, setView] = useState('TIMER');
+      const [taskName, setTaskName] = useState('勉強');
+      const [inputDuration, setInputDuration] = useState(25);
+      const [sessionType, setSessionType] = useState('FOCUS');
+      const [history, setHistory] = useState([]);
+      const [todayMinutes, setTodayMinutes] = useState(0);
+      
+      const [settingsOpen, setSettingsOpen] = useState(false);
+      const [infoOpen, setInfoOpen] = useState(false);
+      const [bgColor, setBgColor] = useState(THEMES[0].bg);
+      const [textColor, setTextColor] = useState(THEMES[0].text);
+      const [soundType, setSoundType] = useState('beep');
+      const [layoutStyle, setLayoutStyle] = useState('circle');
+      const [isFullscreen, setIsFullscreen] = useState(false);
+
+      // --- Load Data ---
+      useEffect(() => {
+        const savedHistory = JSON.parse(localStorage.getItem('focusFlowHistory') || '[]');
+        setHistory(savedHistory);
+        // 今日の合計時間を計算 (Break除外)
+        const todayKey = new Date().toDateString();
+        const todayTotal = savedHistory
+          .filter(h => h.type !== 'BREAK' && new Date(h.timestamp).toDateString() === todayKey)
+          .reduce((acc, cur) => acc + cur.durationMinutes, 0);
+        setTodayMinutes(todayTotal);
+        
+        const savedConfig = JSON.parse(localStorage.getItem('focusFlowConfig') || '{}');
+        if(savedConfig.bgColor) setBgColor(savedConfig.bgColor);
+        if(savedConfig.textColor) setTextColor(savedConfig.textColor);
+        if(savedConfig.soundType) setSoundType(savedConfig.soundType);
+        if(savedConfig.layoutStyle) setLayoutStyle(savedConfig.layoutStyle);
+      }, []);
+
+      // --- Save Config ---
+      useEffect(() => {
+        localStorage.setItem('focusFlowConfig', JSON.stringify({ bgColor, textColor, soundType, layoutStyle }));
+      }, [bgColor, textColor, soundType, layoutStyle]);
+
+      // --- Timer Logic ---
+      const { status, displayTime, progress, startTimer, pauseTimer, resetTimer, setDuration } = useTimer(inputDuration);
+
+      // Timer Completed
+      useEffect(() => {
+        if (status === 'COMPLETED') {
+          if (soundType !== 'none') playSound(soundType);
+          
+          if (inputDuration >= 1) { // 1分以上なら記録
+             const newSession = {
+               timestamp: Date.now(),
+               durationMinutes: inputDuration,
+               taskName: taskName,
+               type: sessionType // タイプを記録
+             };
+             
+             // 関数型更新で安全に履歴更新
+             setHistory(prev => {
+                 const newHistory = [...prev, newSession];
+                 localStorage.setItem('focusFlowHistory', JSON.stringify(newHistory));
+                 return newHistory;
+             });
+             
+             // 今日の時間を更新 (FOCUSの場合のみ)
+             if (sessionType === 'FOCUS') {
+                setTodayMinutes(prev => prev + inputDuration);
+             }
+          }
+        }
+      }, [status]); 
+
+      const toggleFullscreen = () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(e => console.log(e));
+          setIsFullscreen(true);
+        } else {
+          if (document.exitFullscreen) document.exitFullscreen();
+          setIsFullscreen(false);
+        }
+      };
+
+      useEffect(() => {
+        const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
+        document.addEventListener('fullscreenchange', handleFsChange);
+        return () => document.removeEventListener('fullscreenchange', handleFsChange);
+      }, []);
+
+      // プリセット適用時にタイプもセット
+      const applyPreset = (min, label, type) => {
+        if (status !== 'RUNNING') {
+          setInputDuration(min);
+          setDuration(min);
+          setTaskName(label);
+          setSessionType(type);
+        }
+      };
+
+      const handleStart = () => {
+        if (status === 'IDLE' || status === 'COMPLETED') setDuration(inputDuration);
+        startTimer();
+      };
+
+      const getStatusLabel = (s) => {
+        switch(s) {
+          case 'RUNNING': return sessionType === 'BREAK' ? 'RELAXING' : 'FOCUSING';
+          case 'PAUSED': return 'PAUSED';
+          case 'COMPLETED': return 'FINISHED';
+          default: return 'READY';
+        }
+      };
+
+      // スタイルごとのボタン形状
+      const getButtonShapeClass = () => {
+         if (layoutStyle === 'square') return 'rounded-xl';
+         if (layoutStyle === 'minimal') return 'rounded-sm';
+         return 'rounded-full';
+      };
+
+      const appStyle = {
+        backgroundColor: bgColor,
+        color: textColor,
+        transition: 'background-color 0.5s ease, color 0.5s ease'
+      };
+
+      return (
+        <div className="min-h-screen w-full relative transition-colors duration-500" style={appStyle}>
+          
+          {/* --- ヘッダー (共通) --- */}
+          <div className="absolute top-0 w-full p-4 md:p-6 flex justify-between items-start z-10">
+             <div className="flex flex-col cursor-pointer" onClick={() => setView('TIMER')}>
+                <h1 className="text-lg font-bold tracking-tight opacity-90">Focus Flow</h1>
+                {view === 'TIMER' && (
+                  <div className="flex items-center gap-2 text-sm opacity-60 animate-fade-in">
+                     <Icons.CheckCircle2 />
+                     <span>Today: {formatDuration(todayMinutes)}</span>
+                  </div>
+                )}
+             </div>
+
+             <div className="flex gap-2 sm:gap-4">
+               {/* 統計ボタン (中央上部〜右上) */}
+               {view === 'TIMER' && (
+                 <button 
+                   onClick={() => setView('STATS')}
+                   className="p-2 rounded-full hover:bg-white/10 transition-colors"
+                   title="Statistics"
+                 >
+                   <Icons.BarChart />
+                 </button>
+               )}
+               
+               <button 
+                 onClick={toggleFullscreen}
+                 className="p-2 rounded-full hover:bg-white/10 transition-colors hidden sm:block"
+                 title="Toggle Fullscreen"
+               >
+                 {isFullscreen ? <Icons.Minimize /> : <Icons.Maximize />}
+               </button>
+               <button 
+                 onClick={() => setSettingsOpen(true)}
+                 className="p-2 rounded-full hover:bg-white/10 transition-colors"
+                 title="Settings"
+               >
+                 <Icons.Settings />
+               </button>
+             </div>
+          </div>
+
+          {/* --- メインコンテンツ --- */}
+          <div className="app-container">
+            {view === 'TIMER' ? (
+              <>
+                <div className="timer-wrapper relative w-full max-w-[320px] aspect-square flex-shrink-0 animate-fade-in">
+                  <TimerDisplay 
+                    className="w-full h-full"
+                    progress={progress} 
+                    displayTime={displayTime} 
+                    statusLabel={getStatusLabel(status)}
+                    strokeColor={textColor}
+                    layoutStyle={layoutStyle}
+                  />
+                  {status === 'COMPLETED' && (
+                     <div className="absolute inset-0 flex items-center justify-center animate-fade-in pointer-events-none">
+                       <div className="text-green-400 animate-bounce transform scale-150">
+                          <Icons.CheckCircle2 />
+                       </div>
+                     </div>
+                  )}
+                  {/* モード表示アイコン (Minimal以外) */}
+                  {layoutStyle !== 'minimal' && (
+                    <div className="absolute bottom-10 left-0 right-0 flex justify-center opacity-40">
+                        {sessionType === 'BREAK' ? <Icons.Coffee /> : <Icons.Brain />}
+                    </div>
+                  )}
+                </div>
+
+                <div className={`controls-wrapper w-full max-w-lg flex flex-col gap-6 transition-all duration-300 animate-fade-in ${status === 'RUNNING' || status === 'PAUSED' ? 'opacity-100' : 'opacity-100'}`}>
+                  <div className={`flex flex-col gap-4 transition-opacity duration-300 ${status === 'RUNNING' || status === 'PAUSED' ? 'opacity-50 pointer-events-none' : ''}`}>
+                     <div className="flex justify-center gap-2 sm:gap-4">
+                        {[
+                          { m: 25, l: 'Focus', i: Icons.Brain, type: 'FOCUS' },
+                          { m: 5, l: 'Short', i: Icons.Coffee, type: 'BREAK' },
+                          { m: 15, l: 'Long', i: Icons.Armchair, type: 'BREAK' }
+                        ].map((btn, idx) => (
+                          <button 
+                            key={idx}
+                            onClick={() => applyPreset(btn.m, btn.l, btn.type)}
+                            className={`flex items-center gap-1 sm:gap-2 px-3 py-2 border border-white/20 hover:bg-white/10 active:scale-95 transition-all text-xs sm:text-sm font-medium ${getButtonShapeClass()} ${sessionType === btn.type && taskName === btn.l ? 'bg-white/10' : ''}`}
+                            style={{ borderColor: textColor + '40' }}
+                          >
+                            <span className="opacity-70"><btn.i /></span>
+                            <span>{btn.m}m</span>
+                          </button>
+                        ))}
+                     </div>
+                     
+                     <div className="flex items-center justify-center gap-3">
+                       <input
+                         type="text"
+                         value={taskName}
+                         onChange={(e) => setTaskName(e.target.value)}
+                         className="bg-transparent border-b border-white/20 text-center py-1 outline-none text-lg w-32 sm:w-40 placeholder-current"
+                         style={{ borderBottomColor: textColor + '40' }}
+                         placeholder="Task Name"
+                       />
+                       <div className="flex items-center border-b border-white/20 py-1" style={{ borderBottomColor: textColor + '40' }}>
+                         <input
+                           type="number"
+                           value={inputDuration}
+                           onChange={(e) => {
+                             const v = parseInt(e.target.value);
+                             if(v>0 && v<=180) setInputDuration(v);
+                             if(status === 'IDLE') setDuration(v);
+                           }}
+                           className="bg-transparent text-right outline-none w-12 text-lg font-mono"
+                         />
+                         <span className="text-sm opacity-60 ml-1">min</span>
+                       </div>
+                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-center gap-6 mt-2">
+                    {status === 'RUNNING' ? (
+                      <button
+                        onClick={pauseTimer}
+                        className={`w-16 h-16 flex items-center justify-center border-2 hover:bg-white/10 active:scale-90 transition-all ${getButtonShapeClass()}`}
+                        style={{ borderColor: textColor }}
+                      >
+                        <Icons.Pause />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={handleStart}
+                        className={`w-16 h-16 flex items-center justify-center border-2 active:scale-90 transition-all hover:scale-105 ${getButtonShapeClass()}`}
+                        style={{ borderColor: textColor, backgroundColor: textColor, color: bgColor }}
+                      >
+                        <span className="ml-1"><Icons.Play /></span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={resetTimer}
+                      disabled={status === 'IDLE' && progress === 0}
+                      className={`w-12 h-12 flex items-center justify-center border hover:bg-white/10 active:scale-90 transition-all disabled:opacity-30 disabled:cursor-not-allowed ${getButtonShapeClass()}`}
+                      style={{ borderColor: textColor }}
+                    >
+                      <Icons.RotateCcw />
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <StatsView 
+                history={history} 
+                textColor={textColor} 
+                onClose={() => setView('TIMER')} 
+              />
+            )}
+          </div>
+
+          {/* 右下のメッセージボタン */}
+          <button 
+            onClick={() => setInfoOpen(true)}
+            className="fixed bottom-6 right-6 p-4 rounded-full shadow-lg hover:scale-110 active:scale-95 transition-all z-40"
+            style={{ backgroundColor: textColor, color: bgColor }}
+            title="Message from Developer"
+          >
+            <Icons.MessageCircle />
+          </button>
+
+          {/* メッセージモーダル */}
+          {infoOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setInfoOpen(false)}>
+              <div 
+                className="bg-slate-900 text-white p-6 md:p-8 rounded-2xl w-full max-w-md shadow-2xl border border-slate-700 m-4 relative overflow-y-auto max-h-[90vh]"
+                onClick={e => e.stopPropagation()}
+              >
+                 <button onClick={() => setInfoOpen(false)} className="absolute top-4 right-4 opacity-60 hover:opacity-100"><Icons.X /></button>
+                 
+                 <div className="space-y-8">
+                   {/* About Section */}
+                   <div>
+                     <div className="flex items-center gap-2 mb-3 text-cyan-400">
+                        <Icons.Brain />
+                        <h3 className="text-sm font-bold uppercase tracking-widest">About Focus Flow</h3>
+                     </div>
+                     <p className="text-slate-300 leading-relaxed text-sm">
+                       Focus Flowは、勉強や仕事の効率をするために作られたタイマーです。<br/><br/>
+                       <strong>25分の集中</strong>と<strong>5分の休憩</strong>を繰り返すポモドーロ・テクニックなどを簡単に実践できます。<br/>
+                       勉強時間は自動でグラフに記録されるので、毎日の頑張りが一目で分かります。
+                     </p>
+                   </div>
+
+                   {/* Divider */}
+                   <div className="h-px bg-slate-700 w-full"></div>
+
+                   {/* Message Section */}
+                   <div>
+                     <div className="flex items-center gap-2 mb-3 text-pink-400">
+                        <Icons.Heart />
+                        <h3 className="text-sm font-bold uppercase tracking-widest">Message from Developer</h3>
+                     </div>
+                     <p className="text-slate-300 leading-relaxed text-sm">
+                       使ってくれてありがとう！！<br/>
+                       多分バグがあったり、作りが甘いところがあるんだけど<br/>ごめんさい。<br/>
+
+                       使い方として、脳みそのマークのやつは時間がカウントされるんだけど、ほかのマークを
+                       押して時間を計っても休憩として判断してるから気を付けてね。<br/>
+                       登録とかなしでデータは保存されてるけど、履歴とかキャッシュを削除
+                       したらデータが飛ぶから注意！
+
+                     </p>
+                   </div>
+
+                   <button 
+                      onClick={() => setInfoOpen(false)}
+                      className="w-full py-3 mt-4 rounded-lg bg-slate-800 hover:bg-slate-700 transition-colors font-medium text-sm text-slate-300"
+                   >
+                     Close
+                   </button>
+                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* --- 設定モーダル --- */}
+          {settingsOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-fade-in" onClick={() => setSettingsOpen(false)}>
+              <div 
+                className="bg-slate-900 text-white p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-slate-700 m-4 max-h-[90vh] overflow-y-auto"
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="flex justify-between items-center mb-6">
+                  <h2 className="text-xl font-bold">Settings</h2>
+                  <button onClick={() => setSettingsOpen(false)} className="opacity-60 hover:opacity-100"><Icons.X /></button>
+                </div>
+                
+                <div className="space-y-8">
+                  {/* Theme Presets */}
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Theme Presets</label>
+                    <div className="grid grid-cols-2 gap-3">
+                       {THEMES.map(t => (
+                         <button
+                           key={t.id}
+                           onClick={() => { setBgColor(t.bg); setTextColor(t.text); }}
+                           className={`relative p-3 rounded-lg border-2 transition-all flex flex-col gap-1 text-left ${bgColor === t.bg ? 'border-cyan-500 ring-2 ring-cyan-500/20' : 'border-slate-700 hover:border-slate-500'}`}
+                           style={{ backgroundColor: t.bg }}
+                         >
+                           <div className="flex items-center justify-between w-full">
+                              <span className="font-bold text-sm" style={{ color: t.text }}>{t.name}</span>
+                              {bgColor === t.bg && <span className="text-cyan-500"><Icons.Check /></span>}
+                           </div>
+                           <span className="text-xs opacity-60 truncate w-full" style={{ color: t.text }}>{t.description}</span>
+                         </button>
+                       ))}
+                    </div>
+                  </div>
+
+                  {/* Custom Colors */}
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Custom Colors</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-xs text-slate-500 mb-1 block">Background</span>
+                        <div className="flex items-center bg-slate-800 rounded-lg border border-slate-700 p-1">
+                          <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} />
+                        </div>
+                      </div>
+                      <div>
+                         <span className="text-xs text-slate-500 mb-1 block">Text</span>
+                         <div className="flex items-center bg-slate-800 rounded-lg border border-slate-700 p-1">
+                           <input type="color" value={textColor} onChange={(e) => setTextColor(e.target.value)} />
+                         </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Layout Style */}
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Layout Style</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      {LAYOUT_STYLES.map(s => (
+                        <button key={s.id} onClick={() => setLayoutStyle(s.id)} className={`p-3 rounded-lg border transition-all text-left ${layoutStyle === s.id ? 'bg-cyan-900/30 border-cyan-500 text-cyan-400' : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'}`}>
+                          <div className="font-bold text-sm">{s.name}</div>
+                          <div className="text-xs opacity-60">{s.description}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Sound */}
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Sound</label>
+                    <select 
+                      value={soundType} 
+                      onChange={(e) => setSoundType(e.target.value)}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-cyan-500 text-sm"
+                    >
+                      <option value="beep">Simple Beep</option>
+                      <option value="chime">Gentle Chime</option>
+                      <option value="alarm">Alarm</option>
+                      <option value="none">None (Mute)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
